@@ -748,6 +748,10 @@ const Sink = struct {
 
 const BoundaryEdge = struct { from: Point, to: Point };
 
+fn nearRepeat(a: Point, b: Point) bool {
+    return @abs(a[0] - b[0]) < 0.05 and @abs(a[1] - b[1]) < 0.05;
+}
+
 fn closeEnough(a: Point, b: Point) bool {
     return @abs(a[0] - b[0]) < 1e-5 and @abs(a[1] - b[1]) < 1e-5;
 }
@@ -881,15 +885,28 @@ fn appendFade(sink: *Sink, allocator: Allocator, arena: Allocator, boundary: []c
 
 /// Fill of `polygons` with a fade of `fade` px, nested contours alternate between fill and hole
 /// (containment forest of the old dvui `fillTriangles`). Points within `max_coordinate`.
-pub fn fill(allocator: Allocator, polygons: []const []const Point, fade: f32) mesh.Error!mesh.Mesh {
+pub fn fill(allocator: Allocator, input_polygons: []const []const Point, fade: f32) mesh.Error!mesh.Mesh {
     assert(fade >= 0 and fade <= mesh.max_coordinate);
-    for (polygons) |polygon| for (polygon) |point| for (point) |coordinate| {
+    for (input_polygons) |polygon| for (polygon) |point| for (point) |coordinate| {
         if (!(@abs(coordinate) <= mesh.max_coordinate)) return error.InvalidInput;
     };
 
     var arena_state = std.heap.ArenaAllocator.init(allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
+
+    // The boundary chains and the fade normals break on edges with no reliable direction, such as
+    // the seam where one flattened arc ends and the next begins.
+    const polygons = try arena.alloc([]const Point, input_polygons.len);
+    for (polygons, input_polygons) |*polygon, input| {
+        var kept: std.ArrayList(Point) = .empty;
+        for (input) |point| {
+            if (kept.items.len > 0 and nearRepeat(kept.items[kept.items.len - 1], point)) continue;
+            try kept.append(arena, point);
+        }
+        while (kept.items.len > 1 and nearRepeat(kept.items[kept.items.len - 1], kept.items[0])) _ = kept.pop();
+        polygon.* = kept.items;
+    }
 
     var sink: Sink = .{};
     defer sink.deinit(allocator);
