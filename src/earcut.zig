@@ -821,6 +821,8 @@ fn appendFade(sink: *Sink, allocator: Allocator, arena: Allocator, boundary: []c
     @memset(used, false);
     const inside_len = @min(0.5, fade / 2);
     const outside_len = if (fade <= 1) fade / 2 else fade - 0.5;
+    // Fade vertices already sit in triangles, moving them could turn those over.
+    const opaque_count = sink.positions.items.len;
 
     for (boundary, 0..) |start_e, si| {
         if (used[si]) continue;
@@ -862,8 +864,8 @@ fn appendFade(sink: *Sink, allocator: Allocator, arena: Allocator, boundary: []c
             var norm: Point = .{ (diffab[1] + diffbc[1]) / 2, (-diffab[0] - diffbc[0]) / 2 };
 
             const inner_pos: Point = .{ bb[0] - norm[0] * inside_len, bb[1] - norm[1] * inside_len };
-            for (sink.positions.items, sink.coverages.items) |*position, coverage| {
-                if (coverage == 1 and closeEnough(position.*, bb)) position.* = inner_pos;
+            for (sink.positions.items[0..opaque_count]) |*position| {
+                if (closeEnough(position.*, bb)) position.* = inner_pos;
             }
             inner_idx[i] = try sink.addVertex(allocator, inner_pos, 1);
 
